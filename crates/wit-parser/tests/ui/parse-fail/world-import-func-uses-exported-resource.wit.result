@@ -1,0 +1,5 @@
+import `f` in world `w` cannot refer to exported resource `r`
+     --> tests/ui/parse-fail/world-import-func-uses-exported-resource.wit:5:10
+      |
+    5 |   import f: func(x: borrow<r>);
+      |          ^

@@ -522,9 +522,10 @@ pub enum WorldItem {
     /// A function is being directly imported or exported from this world.
     Function(Function),
 
-    /// A type is being exported from this world.
+    /// A type is being imported into or exported from this world.
     ///
-    /// Note that types are never imported into worlds at this time.
+    /// Only resources may be exported from a world; all other world-level
+    /// types are imports.
     #[cfg_attr(feature = "serde", serde(serialize_with = "serialize_id_ignore_span"))]
     Type { id: TypeId, span: Span },
 }

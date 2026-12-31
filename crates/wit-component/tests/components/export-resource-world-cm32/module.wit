@@ -1,0 +1,10 @@
+package foo:bar;
+
+world module {
+  export resource a {
+    constructor();
+    get: func() -> u32;
+  }
+
+  export take: func(x: a);
+}

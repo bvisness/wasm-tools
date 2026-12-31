@@ -1,0 +1,7 @@
+package foo:bar;
+
+world w {
+  export record r {
+    x: u32,
+  }
+}

@@ -609,7 +609,9 @@ impl<'a> Resolver<'a> {
             TypeOwner::World(world_id),
             world.items.iter().filter_map(|i| match i {
                 ast::WorldItem::Use(u) => Some(TypeItem::Use(u)),
-                ast::WorldItem::Type(t) => Some(TypeItem::Def(t)),
+                ast::WorldItem::Type(t) | ast::WorldItem::ExportResource(t) => {
+                    Some(TypeItem::Def(t))
+                }
                 ast::WorldItem::Import(_) | ast::WorldItem::Export(_) => None,
                 // should be handled in `wit-parser::resolve`
                 ast::WorldItem::Include(_) => None,
@@ -629,18 +631,42 @@ impl<'a> Resolver<'a> {
         let mut import_names = NameScope::default();
         let mut export_names = NameScope::default();
 
+        // Resources declared with `export resource` are exported from the
+        // world; all other world-level types are imported.
+        let exported_types = world
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                ast::WorldItem::ExportResource(t) => Some(t.name.name),
+                _ => None,
+            })
+            .collect::<HashSet<_>>();
+
         for (name, (item, span)) in self.type_lookup.iter() {
             match *item {
                 TypeOrItem::Type(id) => {
-                    import_names.define(name, *span)?;
-                    let prev = self.worlds[world_id].imports.insert(
+                    let (names, dst, desc) = if exported_types.contains(name) {
+                        (
+                            &mut export_names,
+                            &mut self.worlds[world_id].exports,
+                            "export",
+                        )
+                    } else {
+                        (
+                            &mut import_names,
+                            &mut self.worlds[world_id].imports,
+                            "import",
+                        )
+                    };
+                    names.define(name, *span)?;
+                    let prev = dst.insert(
                         WorldKey::Name(name.to_string()),
                         WorldItem::Type { id, span: *span },
                     );
                     if prev.is_some() {
                         return Err(ParseError::new_syntax(
                             *span,
-                            format!("import `{name}` conflicts with prior import of same name"),
+                            format!("{desc} `{name}` conflicts with prior {desc} of same name"),
                         ));
                     }
                 }
@@ -671,13 +697,23 @@ impl<'a> Resolver<'a> {
                     name,
                     ty: ast::Type::Resource(r),
                     ..
+                })
+                | ast::WorldItem::ExportResource(ast::TypeDef {
+                    name,
+                    ty: ast::Type::Resource(r),
+                    ..
                 }) => {
+                    let export = matches!(item, ast::WorldItem::ExportResource(_));
                     for func in r.funcs.iter() {
                         let span = func.named_func().name.span;
                         let func = self.resolve_resource_func(func, name)?;
-                        import_names.define(&func.name, span)?;
-                        let prev = self.worlds[world_id]
-                            .imports
+                        let (names, dst) = if export {
+                            (&mut export_names, &mut self.worlds[world_id].exports)
+                        } else {
+                            (&mut import_names, &mut self.worlds[world_id].imports)
+                        };
+                        names.define(&func.name, span)?;
+                        let prev = dst
                             .insert(WorldKey::Name(func.name.clone()), WorldItem::Function(func));
                         // Resource names themselves are unique, and methods are
                         // uniquely named, so this should be possible to assert
@@ -688,7 +724,10 @@ impl<'a> Resolver<'a> {
                 }
 
                 // handled in `resolve_types`
-                ast::WorldItem::Use(_) | ast::WorldItem::Type(_) | ast::WorldItem::Include(_) => {
+                ast::WorldItem::Use(_)
+                | ast::WorldItem::Type(_)
+                | ast::WorldItem::ExportResource(_)
+                | ast::WorldItem::Include(_) => {
                     continue;
                 }
             };

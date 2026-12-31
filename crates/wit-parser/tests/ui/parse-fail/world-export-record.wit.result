@@ -1,0 +1,5 @@
+only resources may be exported from a world
+     --> tests/ui/parse-fail/world-export-record.wit:4:10
+      |
+    4 |   export record r {
+      |          ^-----

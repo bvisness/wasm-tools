@@ -1,0 +1,25 @@
+package foo:bar;
+
+world w {
+  resource a;
+
+  import resource b {
+    constructor();
+    get: func() -> u32;
+  }
+
+  type t = list<b>;
+
+  /// An exported resource.
+  export resource c {
+    constructor(x: u32);
+    get: func() -> u32;
+    make: static func(x: borrow<b>) -> c;
+  }
+
+  export resource d;
+
+  import f: func(x: a);
+  export g: func(x: borrow<c>, y: t) -> a;
+  export h: func() -> d;
+}

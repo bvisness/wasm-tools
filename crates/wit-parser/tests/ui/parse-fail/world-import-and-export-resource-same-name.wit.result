@@ -1,0 +1,5 @@
+name `r` is defined more than once
+     --> tests/ui/parse-fail/world-import-and-export-resource-same-name.wit:5:19
+      |
+    5 |   export resource r;
+      |                   ^

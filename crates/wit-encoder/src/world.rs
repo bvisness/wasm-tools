@@ -1,6 +1,8 @@
 use std::fmt;
 
-use crate::{Docs, Include, Interface, Render, RenderOpts, StandaloneFunc, Use, ident::Ident};
+use crate::{
+    Docs, Include, Interface, Render, RenderOpts, StandaloneFunc, TypeDef, Use, ident::Ident,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -69,6 +71,12 @@ impl World {
     }
     pub fn function_export(&mut self, value: StandaloneFunc) {
         self.item(WorldItem::function_export(value));
+    }
+    pub fn type_def_import(&mut self, value: TypeDef) {
+        self.item(WorldItem::type_def_import(value));
+    }
+    pub fn type_def_export(&mut self, value: TypeDef) {
+        self.item(WorldItem::type_def_export(value));
     }
     pub fn include(&mut self, include: Include) {
         self.item(WorldItem::Include(include));
@@ -197,6 +205,10 @@ impl Render for World {
                     export(f, opts)?;
                     render_function(f, opts, function)?;
                 }
+                WorldItem::TypeDefImport(type_def) => type_def.render(f, opts)?,
+                WorldItem::TypeDefExport(type_def) => {
+                    type_def.render_with_prefix(f, opts, "export ")?
+                }
                 WorldItem::Include(include) => include.render(f, opts)?,
             }
         }
@@ -210,6 +222,14 @@ impl Render for World {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "kebab-case"))]
 pub enum WorldItem {
+    /// A type is being defined in, and imported into, this world.
+    TypeDefImport(TypeDef),
+
+    /// A type is being defined in, and exported from, this world.
+    ///
+    /// Only resources may be exported from a world.
+    TypeDefExport(TypeDef),
+
     /// An imported inline interface
     InlineInterfaceImport(Interface),
 
@@ -250,6 +270,12 @@ impl WorldItem {
     }
     pub fn function_export(value: StandaloneFunc) -> Self {
         Self::FunctionExport(value)
+    }
+    pub fn type_def_import(value: TypeDef) -> Self {
+        Self::TypeDefImport(value)
+    }
+    pub fn type_def_export(value: TypeDef) -> Self {
+        Self::TypeDefExport(value)
     }
     pub fn include(value: impl Into<Ident>) -> Self {
         Self::Include(Include::new(value))

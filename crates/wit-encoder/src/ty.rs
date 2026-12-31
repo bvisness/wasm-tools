@@ -457,12 +457,25 @@ impl TypeDefKind {
 
 impl Render for TypeDef {
     fn render(&self, f: &mut fmt::Formatter<'_>, opts: &RenderOpts) -> fmt::Result {
+        self.render_with_prefix(f, opts, "")
+    }
+}
+
+impl TypeDef {
+    /// Renders this type definition with `prefix` (e.g. `"export "`) placed
+    /// directly before the type's keyword.
+    pub(crate) fn render_with_prefix(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+        opts: &RenderOpts,
+        prefix: &str,
+    ) -> fmt::Result {
         match &self.kind {
             TypeDefKind::Record(record) => {
                 if let Some(docs) = &self.docs {
                     docs.render(f, opts)?;
                 }
-                write!(f, "{}record {} {{", opts.spaces(), self.name)?;
+                write!(f, "{}{prefix}record {} {{", opts.spaces(), self.name)?;
                 for (index, field) in record.fields.iter().enumerate() {
                     if index == 0 {
                         write!(f, "\n")?;
@@ -479,7 +492,7 @@ impl Render for TypeDef {
                 if let Some(docs) = &self.docs {
                     docs.render(f, opts)?;
                 }
-                write!(f, "{}resource {} {{\n", opts.spaces(), self.name)?;
+                write!(f, "{}{prefix}resource {} {{\n", opts.spaces(), self.name)?;
                 for func in &resource.funcs {
                     let opts = opts.indent();
                     if let Some(docs) = &func.docs {
@@ -522,7 +535,7 @@ impl Render for TypeDef {
                 if let Some(docs) = &self.docs {
                     docs.render(f, opts)?;
                 }
-                write!(f, "{}flags {} {{\n", opts.spaces(), self.name)?;
+                write!(f, "{}{prefix}flags {} {{\n", opts.spaces(), self.name)?;
                 for flag in &flags.flags {
                     let opts = opts.indent();
                     if let Some(docs) = &flag.docs {
@@ -536,7 +549,7 @@ impl Render for TypeDef {
                 if let Some(docs) = &self.docs {
                     docs.render(f, opts)?;
                 }
-                write!(f, "{}variant {} {{\n", opts.spaces(), self.name)?;
+                write!(f, "{}{prefix}variant {} {{\n", opts.spaces(), self.name)?;
                 for case in &variant.cases {
                     let opts = opts.indent();
                     if let Some(docs) = &case.docs {
@@ -557,7 +570,7 @@ impl Render for TypeDef {
                 if let Some(docs) = &self.docs {
                     docs.render(f, opts)?;
                 }
-                write!(f, "{}union {} {{\n", opts.spaces(), self.name)?;
+                write!(f, "{}{prefix}union {} {{\n", opts.spaces(), self.name)?;
                 for case in &union.cases {
                     let opts = opts.indent();
                     if let Some(docs) = &case.docs {
@@ -571,7 +584,7 @@ impl Render for TypeDef {
                 if let Some(docs) = &self.docs {
                     docs.render(f, opts)?;
                 }
-                write!(f, "{}enum {} {{\n", opts.spaces(), self.name)?;
+                write!(f, "{}{prefix}enum {} {{\n", opts.spaces(), self.name)?;
                 for case in &enum_.cases {
                     let opts = opts.indent();
                     if let Some(docs) = &case.docs {
@@ -585,7 +598,13 @@ impl Render for TypeDef {
                 if let Some(docs) = &self.docs {
                     docs.render(f, opts)?;
                 }
-                write!(f, "{}type {} = {};\n", opts.spaces(), self.name, type_)?;
+                write!(
+                    f,
+                    "{}{prefix}type {} = {};\n",
+                    opts.spaces(),
+                    self.name,
+                    type_
+                )?;
             }
         }
         Ok(())

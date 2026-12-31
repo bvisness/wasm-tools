@@ -544,9 +544,8 @@ impl<'a> ComponentWorld<'a> {
         let exports = &resolve.worlds[world].exports;
         for (_key, item) in exports.iter() {
             let id = match item {
-                WorldItem::Function(_) => continue,
+                WorldItem::Function(_) | WorldItem::Type { .. } => continue,
                 WorldItem::Interface { id, .. } => *id,
-                WorldItem::Type { .. } => unreachable!(),
             };
             let mut set = HashSet::new();
 

@@ -473,10 +473,54 @@ impl<O: Output> WitPrinter<O> {
             self.print_world_item(resolve, name, import, pkgid, "import")?;
             self.any_items = true;
         }
-        if !world.exports.is_empty() {
+
+        // Exported resources are printed first, as `export resource`, along
+        // with their functions, followed by all other exports.
+        let exported_resources = world
+            .exports
+            .values()
+            .filter_map(|export| match export {
+                WorldItem::Type { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let mut exported_resource_funcs = HashMap::new();
+        let mut other_exports = Vec::new();
+        for (name, export) in world.exports.iter() {
+            match export {
+                WorldItem::Type { .. } => {}
+                WorldItem::Function(f)
+                    if f.kind
+                        .resource()
+                        .is_some_and(|id| exported_resources.contains(&id)) =>
+                {
+                    exported_resource_funcs
+                        .entry(f.kind.resource().unwrap())
+                        .or_insert(Vec::new())
+                        .push(f);
+                }
+                _ => other_exports.push((name, export)),
+            }
+        }
+        for id in exported_resources {
+            let ty = &resolve.types[id];
+            self.new_item();
+            self.print_docs(&ty.docs);
+            self.print_stability(&ty.stability);
+            self.print_external_id(ty.external_id.as_deref());
+            self.output.keyword("export");
+            self.output.str(" ");
+            self.print_resource(
+                resolve,
+                id,
+                exported_resource_funcs.get(&id).unwrap_or(&Vec::new()),
+            )?;
+        }
+
+        if !other_exports.is_empty() {
             self.new_item();
         }
-        for (name, export) in world.exports.iter() {
+        for (name, export) in other_exports {
             self.print_world_item(resolve, name, export, pkgid, "export")?;
         }
         self.any_items = prev_items;

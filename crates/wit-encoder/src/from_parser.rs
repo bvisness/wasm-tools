@@ -85,8 +85,14 @@ impl<'a> Converter<'a> {
                     }
                 }
                 wit_parser::WorldItem::Type { id, .. } => {
-                    let (target, item, rename) = self.convert_world_item_type(package_id, *id);
-                    output.use_type(target, item, rename)
+                    if self.is_world_use(*id) {
+                        let (target, item, rename) = self.convert_world_item_type(package_id, *id);
+                        output.use_type(target, item, rename)
+                    } else if let Some(type_def) =
+                        self.convert_type_def(&self.resolve.types[*id], *id)
+                    {
+                        output.item(WorldItem::type_def_import(type_def));
+                    }
                 }
             }
         }
@@ -112,9 +118,11 @@ impl<'a> Converter<'a> {
                         output.item(WorldItem::function_export(func));
                     }
                 }
+                // Only resources defined in the world can be exported.
                 wit_parser::WorldItem::Type { id, .. } => {
-                    let (target, item, rename) = self.convert_world_item_type(package_id, *id);
-                    output.use_type(target, item, rename)
+                    if let Some(type_def) = self.convert_type_def(&self.resolve.types[*id], *id) {
+                        output.item(WorldItem::type_def_export(type_def));
+                    }
                 }
             }
         }
@@ -123,6 +131,21 @@ impl<'a> Converter<'a> {
         output.items_mut().sort();
 
         output
+    }
+
+    /// Returns whether the world-level type `id` is a `use` of a type from an
+    /// interface, as opposed to a type defined in the world itself.
+    fn is_world_use(&self, id: wit_parser::TypeId) -> bool {
+        let type_def = &self.resolve.types[id];
+        match type_def.kind {
+            wit_parser::TypeDefKind::Type(wit_parser::Type::Id(other)) => {
+                matches!(
+                    self.resolve.types[other].owner,
+                    wit_parser::TypeOwner::Interface(_)
+                )
+            }
+            _ => false,
+        }
     }
 
     fn convert_world_item_type(
@@ -390,18 +413,29 @@ impl<'a> Converter<'a> {
         name: &str,
         owner: &wit_parser::TypeOwner,
     ) -> Resource {
-        let functions = match owner {
-            wit_parser::TypeOwner::World(_) => {
-                todo!("Enable once win-encoder supports `include`")
+        let functions: Vec<&wit_parser::Function> = match owner {
+            // World-level resource functions live alongside the resource in
+            // either the world's imports or its exports.
+            wit_parser::TypeOwner::World(id) => {
+                let world = &self.resolve.worlds[*id];
+                world
+                    .imports
+                    .values()
+                    .chain(world.exports.values())
+                    .filter_map(|item| match item {
+                        wit_parser::WorldItem::Function(f) => Some(f),
+                        _ => None,
+                    })
+                    .collect()
             }
             wit_parser::TypeOwner::Interface(id) => {
-                &self.resolve.interfaces.get(*id).unwrap().functions
+                self.resolve.interfaces[*id].functions.values().collect()
             }
             wit_parser::TypeOwner::None => panic!("Resource has to have an owner"),
         };
 
         let mut output = Resource::empty();
-        for (_, func) in functions {
+        for func in functions {
             if let Some(method) = self.convert_resource_func(resource_id, name, func) {
                 output.func(method);
             }

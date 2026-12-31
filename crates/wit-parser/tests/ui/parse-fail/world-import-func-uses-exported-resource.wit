@@ -1,0 +1,6 @@
+package foo:bar;
+
+world w {
+  export resource r;
+  import f: func(x: borrow<r>);
+}

@@ -1,0 +1,6 @@
+package foo:bar;
+
+world w {
+  import resource r;
+  export resource r;
+}

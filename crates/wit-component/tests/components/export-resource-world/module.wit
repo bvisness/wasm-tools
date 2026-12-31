@@ -1,0 +1,16 @@
+package foo:bar;
+
+world module {
+  resource imp;
+
+  export resource a {
+    constructor();
+    get: func() -> u32;
+    other-new: static func(x: borrow<imp>) -> a;
+  }
+
+  export resource no-dtor;
+
+  export make: func() -> no-dtor;
+  export take: func(x: a, y: imp);
+}

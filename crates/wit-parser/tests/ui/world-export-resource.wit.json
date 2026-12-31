@@ -1,0 +1,240 @@
+{
+  "worlds": [
+    {
+      "name": "w",
+      "imports": {
+        "a": {
+          "type": 0
+        },
+        "b": {
+          "type": 1
+        },
+        "t": {
+          "type": 3
+        },
+        "f": {
+          "function": {
+            "name": "f",
+            "kind": "freestanding",
+            "params": [
+              {
+                "name": "x",
+                "type": 8
+              }
+            ]
+          }
+        },
+        "[constructor]b": {
+          "function": {
+            "name": "[constructor]b",
+            "kind": {
+              "constructor": 1
+            },
+            "params": [],
+            "result": 2
+          }
+        },
+        "[method]b.get": {
+          "function": {
+            "name": "[method]b.get",
+            "kind": {
+              "method": 1
+            },
+            "params": [
+              {
+                "name": "self",
+                "type": 6
+              }
+            ],
+            "result": "u32"
+          }
+        }
+      },
+      "exports": {
+        "c": {
+          "type": 4
+        },
+        "d": {
+          "type": 5
+        },
+        "[constructor]c": {
+          "function": {
+            "name": "[constructor]c",
+            "kind": {
+              "constructor": 4
+            },
+            "params": [
+              {
+                "name": "x",
+                "type": "u32"
+              }
+            ],
+            "result": 9
+          }
+        },
+        "[method]c.get": {
+          "function": {
+            "name": "[method]c.get",
+            "kind": {
+              "method": 4
+            },
+            "params": [
+              {
+                "name": "self",
+                "type": 7
+              }
+            ],
+            "result": "u32"
+          }
+        },
+        "[static]c.make": {
+          "function": {
+            "name": "[static]c.make",
+            "kind": {
+              "static": 4
+            },
+            "params": [
+              {
+                "name": "x",
+                "type": 6
+              }
+            ],
+            "result": 9
+          }
+        },
+        "g": {
+          "function": {
+            "name": "g",
+            "kind": "freestanding",
+            "params": [
+              {
+                "name": "x",
+                "type": 7
+              },
+              {
+                "name": "y",
+                "type": 3
+              }
+            ],
+            "result": 8
+          }
+        },
+        "h": {
+          "function": {
+            "name": "h",
+            "kind": "freestanding",
+            "params": [],
+            "result": 10
+          }
+        }
+      },
+      "package": 0
+    }
+  ],
+  "interfaces": [],
+  "types": [
+    {
+      "name": "a",
+      "kind": "resource",
+      "owner": {
+        "world": 0
+      }
+    },
+    {
+      "name": "b",
+      "kind": "resource",
+      "owner": {
+        "world": 0
+      }
+    },
+    {
+      "name": null,
+      "kind": {
+        "handle": {
+          "own": 1
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": "t",
+      "kind": {
+        "list": 2
+      },
+      "owner": {
+        "world": 0
+      }
+    },
+    {
+      "name": "c",
+      "kind": "resource",
+      "owner": {
+        "world": 0
+      },
+      "docs": {
+        "contents": "An exported resource."
+      }
+    },
+    {
+      "name": "d",
+      "kind": "resource",
+      "owner": {
+        "world": 0
+      }
+    },
+    {
+      "name": null,
+      "kind": {
+        "handle": {
+          "borrow": 1
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "handle": {
+          "borrow": 4
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "handle": {
+          "own": 0
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "handle": {
+          "own": 4
+        }
+      },
+      "owner": null
+    },
+    {
+      "name": null,
+      "kind": {
+        "handle": {
+          "own": 5
+        }
+      },
+      "owner": null
+    }
+  ],
+  "packages": [
+    {
+      "name": "foo:bar",
+      "interfaces": {},
+      "worlds": {
+        "w": 0
+      }
+    }
+  ]
+}

@@ -819,7 +819,9 @@ impl<'a> EncodingState<'a> {
                         core_names,
                     )?;
                 }
-                WorldItem::Type { .. } => unreachable!(),
+                // Already defined and exported in
+                // `declare_types_for_imported_intrinsics`.
+                WorldItem::Type { .. } => {}
             }
         }
 
@@ -1713,7 +1715,28 @@ impl<'a> EncodingState<'a> {
         for (for_module, key) in main_module_keys.chain(adapter_keys) {
             let id = match &world.exports[key] {
                 WorldItem::Interface { id, .. } => *id,
-                WorldItem::Type { .. } => unreachable!(),
+                // Resources exported directly from the world are defined and
+                // then immediately exported from the root of the component.
+                // The exported index is what's used for all further
+                // references to this resource, such as in the types of
+                // exported functions.
+                WorldItem::Type { id: ty, .. } => {
+                    let def = &resolve.types[*ty];
+                    assert!(matches!(def.kind, TypeDefKind::Resource));
+                    let resource_idx = self.declare_exported_resource(shims, for_module, *ty);
+                    let export_idx = self.component.export(
+                        crate::encoding::types::extern_name(
+                            def.name.as_ref().expect("resources must be named"),
+                            def.external_id.as_deref(),
+                        ),
+                        ComponentExportKind::Type,
+                        resource_idx,
+                        None,
+                    );
+                    let prev = self.type_encoding_maps.id_to_index.insert(*ty, export_idx);
+                    assert!(prev.is_none());
+                    continue;
+                }
                 WorldItem::Function(_) => continue,
             };
 
@@ -1724,36 +1747,10 @@ impl<'a> EncodingState<'a> {
                     // need special treatment for later handling exports and
                     // such.
                     TypeDefKind::Resource => {
-                        // Load the destructor, previously detected in module
-                        // validation, if one is present.
-                        let exports = self.info.exports_for(for_module);
-                        let dtor = exports.resource_dtor(*ty).map(|name| {
-                            let shim = &shims.shims[&ShimKind::ResourceDtor {
-                                module: for_module,
-                                export: name,
-                            }];
-                            let index = self.shim_instance_index.unwrap();
-                            self.core_alias_export(
-                                Some(&shim.debug_name),
-                                index,
-                                &shim.name,
-                                ExportKind::Func,
-                            )
-                        });
-
-                        // Declare the resource with this destructor and
-                        // register it in our internal map. This should be the
+                        let resource_idx = self.declare_exported_resource(shims, for_module, *ty);
+                        // Register it in our internal map. This should be the
                         // first and only time this type is inserted into this
                         // map.
-                        //
-                        // Note that the `rep` of this resource is the index
-                        // type for linear memory and isn't otherwise
-                        // customizable at this time.
-                        let resource_idx = self.component.type_resource(
-                            Some(def.name.as_ref().unwrap()),
-                            self.info.index_type().encoder_ptr(),
-                            dtor,
-                        );
                         let prev = self
                             .type_encoding_maps
                             .id_to_index
@@ -1768,6 +1765,37 @@ impl<'a> EncodingState<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Declares a resource type, exported by `for_module`, using its
+    /// destructor (if any) and returns the index of the new resource type.
+    fn declare_exported_resource(
+        &mut self,
+        shims: &Shims<'_>,
+        for_module: CustomModule<'a>,
+        ty: TypeId,
+    ) -> u32 {
+        let def = &self.info.encoder.metadata.resolve.types[ty];
+
+        // Load the destructor, previously detected in module validation, if
+        // one is present.
+        let exports = self.info.exports_for(for_module);
+        let dtor = exports.resource_dtor(ty).map(|name| {
+            let shim = &shims.shims[&ShimKind::ResourceDtor {
+                module: for_module,
+                export: name,
+            }];
+            let index = self.shim_instance_index.unwrap();
+            self.core_alias_export(Some(&shim.debug_name), index, &shim.name, ExportKind::Func)
+        });
+
+        // Note that the `rep` of this resource is the index type for linear
+        // memory and isn't otherwise customizable at this time.
+        self.component.type_resource(
+            Some(def.name.as_ref().unwrap()),
+            self.info.index_type().encoder_ptr(),
+            dtor,
+        )
     }
 
     /// Helper to instantiate the main module and record various results of its

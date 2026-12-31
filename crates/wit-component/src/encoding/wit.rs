@@ -121,7 +121,13 @@ pub fn encode_world(
                 let idx = component.encode_func_type(resolve, f)?;
                 ComponentTypeRef::Func(idx)
             }
-            WorldItem::Type { .. } => unreachable!(),
+            // Exported resources are exported as a side effect of encoding
+            // them, as `import_types` is `false` here.
+            WorldItem::Type { id, .. } => {
+                component.interface = None;
+                component.encode_valtype(resolve, &Type::Id(*id))?;
+                continue;
+            }
         };
         component.outer.export(
             component_extern_name(resolve, key, export, canonical_names),

@@ -90,7 +90,9 @@ pub fn dummy_module(
                     );
                 }
             }
-            WorldItem::Type { .. } => {}
+            WorldItem::Type { id, .. } => {
+                push_exported_type_intrinsics(&mut wat, resolve, None, *id, mangling, ptr);
+            }
         }
     }
 
@@ -104,10 +106,19 @@ pub fn dummy_module(
                     push_func_export(&mut wat, resolve, world_id, Some(name), func, mangling, ptr);
                 }
                 for (_, ty) in resolve.interfaces[*export].types.iter() {
-                    push_exported_resource_functions(&mut wat, resolve, name, *ty, mangling, ptr);
+                    push_exported_resource_functions(
+                        &mut wat,
+                        resolve,
+                        Some(name),
+                        *ty,
+                        mangling,
+                        ptr,
+                    );
                 }
             }
-            WorldItem::Type { .. } => {}
+            WorldItem::Type { id, .. } => {
+                push_exported_resource_functions(&mut wat, resolve, None, *id, mangling, ptr);
+            }
         }
     }
 
@@ -383,7 +394,7 @@ fn push_exported_type_intrinsics(
 fn push_exported_resource_functions(
     wat: &mut String,
     resolve: &Resolve,
-    interface: &WorldKey,
+    interface: Option<&WorldKey>,
     resource: TypeId,
     mangling: ManglingAndAbi,
     ptr: IndexType,

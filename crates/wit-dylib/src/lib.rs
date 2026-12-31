@@ -1246,7 +1246,7 @@ impl Adapter {
         let name = resolve.wasm_export_name(
             mangling,
             WasmExport::ResourceDtor {
-                interface,
+                interface: Some(interface),
                 resource,
             },
         );

@@ -1,0 +1,33 @@
+package foo:bar;
+
+interface i {
+  resource ir;
+}
+
+world w {
+  import i;
+  use i.{ir};
+
+  resource a;
+
+  resource b {
+    constructor();
+    get: func() -> u32;
+  }
+
+  type t = list<b>;
+  import f: func(x: a);
+
+  /// An exported resource.
+  export resource c {
+    /// A constructor.
+    constructor(x: u32);
+    get: func() -> u32;
+    make: static func(x: borrow<b>) -> c;
+  }
+
+  export resource d;
+
+  export g: func(x: borrow<c>, y: t) -> a;
+  export h: func(x: ir) -> d;
+}

@@ -1062,7 +1062,7 @@ impl ImportMap {
         // Tests whether `name` is a resource within `id` (or `world_id`).
         let resource_test = |name: &str| match id {
             Some(id) => resource_test_for_interface(resolve, id)(name),
-            None => resource_test_for_world(resolve, world_id)(name),
+            None => resource_test_for_world(resolve, world_id, import)(name),
         };
 
         // Test whether this is a `resource.drop` intrinsic.
@@ -1737,7 +1737,9 @@ impl ExportMap {
                 WorldItem::Function(f) => {
                     require_world_func(&f.name)?;
                 }
-                WorldItem::Type { .. } => unreachable!(),
+                // Exported resources don't require any core exports; the
+                // destructor is optional.
+                WorldItem::Type { .. } => {}
             }
         }
 
@@ -2220,8 +2222,11 @@ impl NameMangling for Standard {
         world: WorldId,
         exports: &'a IndexSet<WorldKey>,
     ) -> Option<TypeId> {
-        let (_key, id, name) =
-            self.match_wit_interface(export_name.strip_suffix("_dtor")?, resolve, world, exports)?;
+        let export_name = export_name.strip_suffix("_dtor")?;
+        if let Some(resource) = export_name.strip_prefix("||") {
+            return world_exported_resource(resolve, world, exports, resource);
+        }
+        let (_key, id, name) = self.match_wit_interface(export_name, resolve, world, exports)?;
         let ty = *resolve.interfaces[id].types.get(name)?;
         match resolve.types[ty].kind {
             TypeDefKind::Resource => Some(ty),
@@ -2254,8 +2259,7 @@ impl Standard {
         for export in exports {
             let id = match &world.exports[export] {
                 WorldItem::Interface { id, .. } => *id,
-                WorldItem::Function(_) => continue,
-                WorldItem::Type { .. } => unreachable!(),
+                WorldItem::Function(_) | WorldItem::Type { .. } => continue,
             };
             let remaining = match export {
                 WorldKey::Name(name) => export_name.strip_prefix(name),
@@ -2744,7 +2748,7 @@ impl NameMangling for Legacy {
                     }
                 }
 
-                WorldItem::Type { .. } => unreachable!(),
+                WorldItem::Type { .. } => {}
             }
         }
 
@@ -2758,12 +2762,14 @@ impl NameMangling for Legacy {
         world: WorldId,
         exports: &'a IndexSet<WorldKey>,
     ) -> Option<TypeId> {
+        if let Some(resource) = export_name.strip_prefix("[dtor]") {
+            return world_exported_resource(resolve, world, exports, resource);
+        }
         let world = &resolve.worlds[world];
         for name in exports {
             let id = match &world.exports[name] {
                 WorldItem::Interface { id, .. } => *id,
-                WorldItem::Function(_) => continue,
-                WorldItem::Type { .. } => unreachable!(),
+                WorldItem::Function(_) | WorldItem::Type { .. } => continue,
             };
             let name = resolve.name_world_key(name);
             let resource = match export_name
@@ -2933,12 +2939,38 @@ fn resource_test_for_interface<'a>(
     }
 }
 
+/// Returns the resource named `name` exported directly from `world`, if it's
+/// among the required `exports`.
+fn world_exported_resource(
+    resolve: &Resolve,
+    world: WorldId,
+    exports: &IndexSet<WorldKey>,
+    name: &str,
+) -> Option<TypeId> {
+    let key = exports.get(&WorldKey::Name(name.to_string()))?;
+    match &resolve.worlds[world].exports[key] {
+        WorldItem::Type { id, .. } if matches!(resolve.types[*id].kind, TypeDefKind::Resource) => {
+            Some(*id)
+        }
+        _ => None,
+    }
+}
+
+/// Returns a closure which tests whether a name is a resource defined at the
+/// top level of the world `id`, either imported or exported as specified by
+/// `import`.
 fn resource_test_for_world<'a>(
     resolve: &'a Resolve,
     id: WorldId,
+    import: bool,
 ) -> impl Fn(&str) -> Option<TypeId> + 'a {
     let world = &resolve.worlds[id];
-    move |name: &str| match world.imports.get(&WorldKey::Name(name.to_string()))? {
+    let items = if import {
+        &world.imports
+    } else {
+        &world.exports
+    };
+    move |name: &str| match items.get(&WorldKey::Name(name.to_string()))? {
         WorldItem::Type { id, .. } => {
             if matches!(resolve.types[*id].kind, TypeDefKind::Resource) {
                 Some(*id)

@@ -436,10 +436,16 @@ impl WorldMetadata {
             data.inject(resolve, id)?;
         }
 
-        // Process all types, which are always imported, for this world.
+        // Process all types for this world. Type names are unique across
+        // imports and exports, so both are searched.
         for (name, data) in &self.types {
             let key = WorldKey::Name(name.to_string());
-            let Some(WorldItem::Type { id, .. }) = resolve.worlds[id].imports.get(&key) else {
+            let world = &resolve.worlds[id];
+            let item = match world.imports.get(&key) {
+                Some(item @ WorldItem::Type { .. }) => Some(item),
+                _ => world.exports.get(&key),
+            };
+            let Some(WorldItem::Type { id, .. }) = item else {
                 bail!("missing type {name:?}");
             };
             data.inject(resolve, *id)?;

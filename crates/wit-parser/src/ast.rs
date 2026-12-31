@@ -193,7 +193,7 @@ impl<'a> DeclList<'a> {
                                 None,
                                 WorldOrInterface::World,
                             )?,
-                            WorldItem::Type(_) => {}
+                            WorldItem::Type(_) | WorldItem::ExportResource(_) => {}
                             WorldItem::Import(Import {
                                 kind, attributes, ..
                             }) => imports.push((kind, attributes)),
@@ -399,7 +399,11 @@ enum WorldItem<'a> {
     Import(Import<'a>),
     Export(Export<'a>),
     Use(Use<'a>),
+    /// A type definition in a world. These are all imported, including
+    /// resources declared with either `resource` or `import resource`.
     Type(TypeDef<'a>),
+    /// A resource declared with `export resource`.
+    ExportResource(TypeDef<'a>),
     Include(Include<'a>),
 }
 
@@ -409,7 +413,37 @@ impl<'a> WorldItem<'a> {
         docs: Docs<'a>,
         attributes: Vec<Attribute<'a>>,
     ) -> ParseResult<WorldItem<'a>> {
-        match tokens.clone().next()? {
+        let mut peek = tokens.clone();
+        let first = peek.next()?;
+        let second = peek.next()?;
+        let next_is_resource = matches!(second, Some((_span, Token::Resource)));
+        if let (
+            Some((_, Token::Export)),
+            Some((
+                span,
+                Token::Type
+                | Token::Flags
+                | Token::Record
+                | Token::Variant
+                | Token::Union
+                | Token::Enum,
+            )),
+        ) = (first, second)
+        {
+            return Err(ParseError::new_syntax(
+                span,
+                "only resources may be exported from a world",
+            ));
+        }
+        match first {
+            Some((_span, Token::Import)) if next_is_resource => {
+                tokens.expect(Token::Import)?;
+                TypeDef::parse_resource(tokens, docs, attributes).map(WorldItem::Type)
+            }
+            Some((_span, Token::Export)) if next_is_resource => {
+                tokens.expect(Token::Export)?;
+                TypeDef::parse_resource(tokens, docs, attributes).map(WorldItem::ExportResource)
+            }
             Some((_span, Token::Import)) => {
                 Import::parse(tokens, docs, attributes).map(WorldItem::Import)
             }

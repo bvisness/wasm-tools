@@ -1,0 +1,5 @@
+import `[method]s.f` in world `w` cannot refer to exported resource `r`
+     --> tests/ui/parse-fail/world-import-resource-method-uses-exported-resource.wit:6:5
+      |
+    6 |     f: func(x: r);
+      |     ^

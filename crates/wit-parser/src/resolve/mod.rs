@@ -1262,9 +1262,12 @@ impl Resolve {
 
         let old_imports = mem::take(&mut world.imports);
         for (name, import) in old_imports {
-            let should_move = match &filter {
-                Some(f) => f(&name, &import),
-                None => true,
+            // World-level types are left as imports, mirroring `importize`,
+            // since other imported types may refer to them.
+            let should_move = match (&filter, &import) {
+                (_, WorldItem::Type { .. }) => false,
+                (Some(f), _) => f(&name, &import),
+                (None, _) => true,
             };
             if should_move {
                 world.exports.insert(name, import);
@@ -1889,10 +1892,14 @@ impl Resolve {
                 self.name_world_key(key)
             );
             match item {
-                WorldItem::Type { id, .. } => self.assert_world_imports_type_deps(world, key, *id),
+                WorldItem::Type { id, .. } => {
+                    self.assert_world_imports_type_deps(world, key, *id, false)
+                }
 
                 // All types referred to must be imported.
-                WorldItem::Function(f) => self.assert_world_function_imports_types(world, key, f),
+                WorldItem::Function(f) => {
+                    self.assert_world_function_imports_types(world, key, f, false)
+                }
 
                 // All direct dependencies of this interface must be imported.
                 WorldItem::Interface { id, .. } => {
@@ -1913,8 +1920,11 @@ impl Resolve {
                 self.name_world_key(key)
             );
             match item {
-                // Types referred to by this function must be imported.
-                WorldItem::Function(f) => self.assert_world_function_imports_types(world, key, f),
+                // Types referred to by this function must be imported or be
+                // resources exported from this world.
+                WorldItem::Function(f) => {
+                    self.assert_world_function_imports_types(world, key, f, true)
+                }
 
                 // Dependencies of exported interfaces must also be exported, or
                 // if imported then that entire chain of imports must be
@@ -1943,13 +1953,23 @@ impl Resolve {
                     }
                 }
 
-                // exported types not allowed at this time
-                WorldItem::Type { .. } => unreachable!(),
+                // Exported types must be resources defined by this world.
+                WorldItem::Type { id, .. } => {
+                    let ty = &self.types[*id];
+                    assert!(matches!(ty.kind, TypeDefKind::Resource));
+                    assert!(matches!(ty.owner, TypeOwner::World(_)));
+                }
             }
         }
     }
 
-    fn assert_world_imports_type_deps(&self, world: &World, key: &WorldKey, ty: TypeId) {
+    fn assert_world_imports_type_deps(
+        &self,
+        world: &World,
+        key: &WorldKey,
+        ty: TypeId,
+        allow_exports: bool,
+    ) {
         // If this is a `use` statement then the referred-to interface must be
         // imported into this world.
         let ty = &self.types[ty];
@@ -1972,9 +1992,11 @@ impl Resolve {
                 continue;
             };
             let dep_key = WorldKey::Name(name);
+            let exported = allow_exports
+                && matches!(world.exports.get(&dep_key), Some(WorldItem::Type { .. }));
             assert!(
-                world.imports.contains_key(&dep_key),
-                "world import `{}` should also force an import of `{}`",
+                exported || world.imports.contains_key(&dep_key),
+                "world item `{}` should also force an import of `{}`",
                 self.name_world_key(key),
                 self.name_world_key(&dep_key),
             );
@@ -1994,7 +2016,16 @@ impl Resolve {
     /// This asserts that all types referred to by `func` are imported into
     /// `world` under `WorldKey::Name`. Note that this is only applicable to
     /// named type
-    fn assert_world_function_imports_types(&self, world: &World, key: &WorldKey, func: &Function) {
+    ///
+    /// If `allow_exports` is set then types may also be resources exported
+    /// from `world`.
+    fn assert_world_function_imports_types(
+        &self,
+        world: &World,
+        key: &WorldKey,
+        func: &Function,
+        allow_exports: bool,
+    ) {
         for ty in func
             .parameter_and_result_types()
             .chain(func.kind.resource().map(Type::Id))
@@ -2002,7 +2033,7 @@ impl Resolve {
             let Type::Id(id) = ty else {
                 continue;
             };
-            self.assert_world_imports_type_deps(world, key, id);
+            self.assert_world_imports_type_deps(world, key, id, allow_exports);
         }
     }
 
@@ -2201,11 +2232,12 @@ impl Resolve {
                     let prev = export_interfaces.insert(name.clone(), item.clone());
                     assert!(prev.is_none());
                 }
-                WorldItem::Function(_) => {
+                // Exported resources have no dependencies, and functions are
+                // added as-is like imports.
+                WorldItem::Function(_) | WorldItem::Type { .. } => {
                     let prev = new_exports.insert(name.clone(), item.clone());
                     assert!(prev.is_none());
                 }
-                WorldItem::Type { .. } => unreachable!(),
             }
         }
 
@@ -2215,6 +2247,13 @@ impl Resolve {
         // the end of elaboration to handle types being interspersed with
         // interfaces as they're found.
         new_imports.sort_by_cached_key(|_name, import| sort_key(self, import));
+
+        // Exported resources are placed before all other exports since
+        // exported functions may refer to them.
+        new_exports.sort_by_cached_key(|_name, export| match export {
+            WorldItem::Type { .. } => 0,
+            _ => 1,
+        });
 
         // And with all that done the world is updated in-place with
         // imports/exports.
@@ -2683,10 +2722,7 @@ impl Resolve {
                         Some(key) => {
                             format!("cm32p2|{prefix}{}", self.name_canonicalized_world_key(key))
                         }
-                        None => {
-                            assert_eq!(prefix, "");
-                            format!("cm32p2")
-                        }
+                        None => format!("cm32p2{prefix}"),
                     };
                     (module, name)
                 }
@@ -2726,10 +2762,7 @@ impl Resolve {
                     };
                     let module = match interface {
                         Some(key) => format!("{prefix}{}", self.name_world_key(key)),
-                        None => {
-                            assert_eq!(prefix, "");
-                            format!("$root")
-                        }
+                        None => format!("{prefix}$root"),
                     };
                     (module, format!("{}{name}", abi.import_prefix()))
                 }
@@ -2894,7 +2927,10 @@ impl Resolve {
                     resource,
                 } => {
                     let name = self.types[resource].name.as_ref().unwrap();
-                    let interface = self.name_canonicalized_world_key(interface);
+                    let interface = match interface {
+                        Some(key) => self.name_canonicalized_world_key(key),
+                        None => String::new(),
+                    };
                     format!("cm32p2|{interface}|{name}_dtor")
                 }
                 WasmExport::Memory => "cm32p2_memory".to_string(),
@@ -2929,8 +2965,13 @@ impl Resolve {
                     resource,
                 } => {
                     let name = self.types[resource].name.as_ref().unwrap();
-                    let interface = self.name_world_key(interface);
-                    format!("{}{interface}#[dtor]{name}", abi.export_prefix())
+                    match interface {
+                        Some(key) => {
+                            let interface = self.name_world_key(key);
+                            format!("{}{interface}#[dtor]{name}", abi.export_prefix())
+                        }
+                        None => format!("{}[dtor]{name}", abi.export_prefix()),
+                    }
                 }
                 WasmExport::Memory => "memory".to_string(),
                 WasmExport::Initialize => "_initialize".to_string(),
@@ -3419,8 +3460,9 @@ pub enum WasmExport<'a> {
 
     /// A destructor for a resource exported from this module.
     ResourceDtor {
-        /// The interface that owns the resource.
-        interface: &'a WorldKey,
+        /// The interface that owns the resource, or `None` for a resource
+        /// exported directly from a world.
+        interface: Option<&'a WorldKey>,
         /// The resource itself that the destructor is for.
         resource: TypeId,
     },
@@ -4224,6 +4266,8 @@ impl Remap {
         // Validate that all names in the imports/exports are still strongly unique.
         Self::validate_world_strongly_unique_names(resolve, id)?;
 
+        Self::validate_imports_dont_use_exported_resources(resolve, id)?;
+
         // Every setter must have a corresponding getter. This is checked here
         // rather than at parse time since it's possible for a getter to come
         // from an included WIT world.
@@ -4298,6 +4342,50 @@ impl Remap {
 
         validate_names(&world.imports, "import")?;
         validate_names(&world.exports, "export")?;
+
+        Ok(())
+    }
+
+    /// Validates that no imported item of a world refers to a resource which
+    /// is exported from that same world.
+    fn validate_imports_dont_use_exported_resources(
+        resolve: &Resolve,
+        world_id: WorldId,
+    ) -> ResolveResult<()> {
+        let world = &resolve.worlds[world_id];
+        let exported_types = world
+            .exports
+            .values()
+            .filter_map(|item| match item {
+                WorldItem::Type { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect::<HashSet<_>>();
+        if exported_types.is_empty() {
+            return Ok(());
+        }
+
+        for (key, item) in world.imports.iter() {
+            // Interfaces can't refer to world-level types, so only types and
+            // functions need to be checked.
+            if let WorldItem::Interface { .. } = item {
+                continue;
+            }
+            let mut live = LiveTypes::default();
+            live.add_world_item(resolve, item);
+            let Some(ty) = live.iter().find(|ty| exported_types.contains(ty)) else {
+                continue;
+            };
+            return Err(ResolveError::new_semantic(
+                item.span(),
+                format!(
+                    "import `{}` in world `{}` cannot refer to exported resource `{}`",
+                    resolve.name_world_key(key),
+                    world.name,
+                    resolve.types[ty].name.as_deref().unwrap_or("<unnamed>"),
+                ),
+            ));
+        }
 
         Ok(())
     }
@@ -5118,6 +5206,109 @@ mod tests {
                 .select_world(&[dummy], Some("foo:baz/foo@0.2.0"))
                 .is_ok()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn wasm_names_for_world_exported_resources() -> Result<()> {
+        use crate::{
+            LiftLowerAbi, ManglingAndAbi, ResourceIntrinsic, WasmExport, WasmExportKind, WasmImport,
+        };
+
+        let mut resolve = Resolve::default();
+        let pkg = resolve.push_str(
+            "test.wit",
+            r#"
+                package foo:bar;
+
+                world w {
+                    export resource r {
+                        constructor();
+                        get: func() -> u32;
+                    }
+                }
+            "#,
+        )?;
+        let world = resolve.packages[pkg].worlds["w"];
+        let world = &resolve.worlds[world];
+        let Some(WorldItem::Type { id: r, .. }) = world.exports.get(&WorldKey::Name("r".into()))
+        else {
+            panic!("expected `r` to be an exported type");
+        };
+        let r = *r;
+        let Some(WorldItem::Function(get)) =
+            world.exports.get(&WorldKey::Name("[method]r.get".into()))
+        else {
+            panic!("expected `[method]r.get` to be an exported function");
+        };
+        assert!(
+            world
+                .exports
+                .contains_key(&WorldKey::Name("[constructor]r".into()))
+        );
+
+        let legacy = ManglingAndAbi::Legacy(LiftLowerAbi::Sync);
+        let standard = ManglingAndAbi::Standard32;
+        let intrinsic = |mangling, intrinsic| {
+            resolve.wasm_import_name(
+                mangling,
+                WasmImport::ResourceIntrinsic {
+                    interface: None,
+                    resource: r,
+                    intrinsic,
+                },
+            )
+        };
+        let dtor = |mangling| {
+            resolve.wasm_export_name(
+                mangling,
+                WasmExport::ResourceDtor {
+                    interface: None,
+                    resource: r,
+                },
+            )
+        };
+        let method = |mangling| {
+            resolve.wasm_export_name(
+                mangling,
+                WasmExport::Func {
+                    interface: None,
+                    func: get,
+                    kind: WasmExportKind::Normal,
+                },
+            )
+        };
+
+        assert_eq!(
+            intrinsic(legacy, ResourceIntrinsic::ExportedNew),
+            ("[export]$root".to_string(), "[resource-new]r".to_string())
+        );
+        assert_eq!(
+            intrinsic(legacy, ResourceIntrinsic::ExportedRep),
+            ("[export]$root".to_string(), "[resource-rep]r".to_string())
+        );
+        assert_eq!(
+            intrinsic(legacy, ResourceIntrinsic::ExportedDrop),
+            ("[export]$root".to_string(), "[resource-drop]r".to_string())
+        );
+        assert_eq!(dtor(legacy), "[dtor]r");
+        assert_eq!(method(legacy), "[method]r.get");
+
+        assert_eq!(
+            intrinsic(standard, ResourceIntrinsic::ExportedNew),
+            ("cm32p2_ex_".to_string(), "r_new".to_string())
+        );
+        assert_eq!(
+            intrinsic(standard, ResourceIntrinsic::ExportedRep),
+            ("cm32p2_ex_".to_string(), "r_rep".to_string())
+        );
+        assert_eq!(
+            intrinsic(standard, ResourceIntrinsic::ExportedDrop),
+            ("cm32p2_ex_".to_string(), "r_drop".to_string())
+        );
+        assert_eq!(dtor(standard), "cm32p2||r_dtor");
+        assert_eq!(method(standard), "cm32p2||[method]r.get");
+
         Ok(())
     }
 

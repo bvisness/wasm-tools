@@ -72,15 +72,20 @@ impl<'a> Cloner<'a> {
     pub fn register_world_type_overlap(&mut self, from: WorldId, into: WorldId) {
         let into = &self.resolve.worlds[into];
         let from = &self.resolve.worlds[from];
-        for (name, into_import) in into.imports.iter() {
-            let WorldKey::Name(_) = name else { continue };
-            let WorldItem::Type { id: into_id, .. } = into_import else {
-                continue;
-            };
-            let Some(WorldItem::Type { id: from_id, .. }) = from.imports.get(name) else {
-                continue;
-            };
-            self.maps.types.insert(*from_id, *into_id);
+        for (into_items, from_items) in [
+            (&into.imports, &from.imports),
+            (&into.exports, &from.exports),
+        ] {
+            for (name, into_item) in into_items.iter() {
+                let WorldKey::Name(_) = name else { continue };
+                let WorldItem::Type { id: into_id, .. } = into_item else {
+                    continue;
+                };
+                let Some(WorldItem::Type { id: from_id, .. }) = from_items.get(name) else {
+                    continue;
+                };
+                self.maps.types.insert(*from_id, *into_id);
+            }
         }
     }
 

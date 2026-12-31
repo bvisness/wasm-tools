@@ -726,8 +726,20 @@ impl WitPackageDecoder<'_> {
             ComponentEntityType::Instance(_) => self
                 .decode_world_instance(name, item, package)
                 .with_context(|| format!("failed to decode WIT from export `{name}`"))?,
+            ComponentEntityType::Type { .. } => {
+                let id = self
+                    .register_world_type_export(name, item, world)
+                    .with_context(|| format!("failed to decode type from export `{name}`"))?;
+                (
+                    WorldKey::Name(name.to_string()),
+                    WorldItem::Type {
+                        id,
+                        span: Default::default(),
+                    },
+                )
+            }
             _ => {
-                bail!("component export `{name}` was not a function or instance")
+                bail!("component export `{name}` was not a function, instance, or type")
             }
         };
         self.resolve.worlds[world].exports.insert(name, item);
@@ -1141,6 +1153,24 @@ impl WitPackageDecoder<'_> {
         }
     }
 
+    /// Registers a type exported directly from a world. Only freshly-defined
+    /// resources can be exported from a world in WIT.
+    fn register_world_type_export(
+        &mut self,
+        name: &str,
+        item: &ComponentItem,
+        world: WorldId,
+    ) -> Result<TypeId> {
+        let id = self.register_type_export(name, item, TypeOwner::World(world))?;
+        if !matches!(self.resolve.types[id].kind, TypeDefKind::Resource) {
+            bail!(
+                "cannot represent this component in WIT: exported type `{name}` is not a \
+                 resource defined by this component"
+            );
+        }
+        Ok(id)
+    }
+
     fn register_type_export(
         &mut self,
         name: &str,
@@ -1294,7 +1324,21 @@ impl WitPackageDecoder<'_> {
                     (WorldKey::Name(name.to_string()), WorldItem::Function(func))
                 }
 
-                _ => bail!("component export `{name}` is not an instance or function"),
+                ComponentEntityType::Type { .. } => {
+                    let TypeOwner::World(world_id) = owner else {
+                        unreachable!()
+                    };
+                    let ty = self.register_world_type_export(name.as_str(), item, world_id)?;
+                    (
+                        WorldKey::Name(name.to_string()),
+                        WorldItem::Type {
+                            id: ty,
+                            span: Default::default(),
+                        },
+                    )
+                }
+
+                _ => bail!("component export `{name}` is not an instance, function, or type"),
             };
             world.exports.insert(name, item);
         }

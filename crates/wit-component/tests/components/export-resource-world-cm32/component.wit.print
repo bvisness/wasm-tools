@@ -1,0 +1,10 @@
+package root:component;
+
+world root {
+  export resource a {
+    constructor();
+    get: func() -> u32;
+  }
+
+  export take: func(x: a);
+}
