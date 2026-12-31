@@ -1,0 +1,1 @@
+failed to decode world from module: callback `b` is imported from `wasm:js/callbacks` but no resource named `b` is exported to implement it

@@ -1,0 +1,36 @@
+// RUN[standard32]: component embed % --dummy -w next | component new | component wit
+// RUN[legacy]: component embed % --dummy-names legacy -w next | component new | component wit
+// RUN[semver-check]: component semver-check % --prev prev --new next
+
+// Dummy modules import everything without calling any of it. All of those
+// imports count as used, so no callback implementations should be removed.
+
+package wasm:js;
+
+interface callbacks {
+  resource a { constructor(rep: u64); }
+  resource b { constructor(rep: u64); }
+}
+
+interface global {
+  use callbacks.{a};
+  resource event;
+  add: func(l: borrow<a>);
+}
+
+world prev {
+  use global.{event};
+  import callbacks;
+  import global;
+  export resource a { constructor(rep: u64); call: func(e: event); }
+  export resource b { constructor(rep: u64); call: func(e: event); }
+}
+
+world next {
+  use global.{event};
+  import callbacks;
+  import global;
+  import extra: func();
+  export resource a { constructor(rep: u64); call: func(e: event); }
+  export resource b { constructor(rep: u64); call: func(e: event); }
+}

@@ -1,0 +1,12 @@
+package root:component;
+
+world root {
+  import wasm:js/callbacks;
+  import wasm:js/global;
+  use wasm:js/global.{event};
+
+  export resource a {
+    constructor(rep: u64);
+    call: func(e: event);
+  }
+}

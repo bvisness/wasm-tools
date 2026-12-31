@@ -1,0 +1,23 @@
+package wasm:js;
+
+interface callbacks {
+  resource a { constructor(rep: u64); }
+  resource b { constructor(rep: u64); }
+}
+
+interface global {
+  use callbacks.{a, b};
+  resource event;
+  resource message;
+  add: func(l: borrow<a>);
+  then: func(x: option<borrow<a>>, y: option<borrow<b>>);
+  log: func();
+}
+
+world module {
+  use global.{event, message};
+  import callbacks;
+  import global;
+  export resource a { constructor(rep: u64); call: func(e: event); }
+  export resource b { constructor(rep: u64); call: func(e: event, m: message) -> string; }
+}

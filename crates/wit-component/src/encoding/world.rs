@@ -1,4 +1,4 @@
-use super::{Adapter, ComponentEncoder, LibraryInfo, RequiredOptions};
+use super::{Adapter, ComponentEncoder, LibraryInfo, RequiredOptions, callbacks};
 use crate::validation::{
     Import, ImportMap, IndexType, PayloadType, ValidatedModule, validate_adapter_module,
     validate_module,
@@ -8,8 +8,8 @@ use indexmap::{IndexMap, IndexSet};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use wit_parser::{
-    Function, InterfaceId, LiveTypes, Resolve, TypeDefKind, TypeId, TypeOwner, WorldId, WorldItem,
-    WorldKey,
+    Function, InterfaceId, LiveTypes, Resolve, TypeDefKind, TypeId, TypeOwner, World, WorldId,
+    WorldItem, WorldKey,
     abi::{AbiVariant, WasmSignature},
 };
 
@@ -93,6 +93,7 @@ impl<'a> ComponentWorld<'a> {
         ret.process_imports()?;
         ret.process_exports_used();
         ret.process_live_type_imports();
+        ret.validate_callbacks()?;
 
         Ok(ret)
     }
@@ -460,99 +461,35 @@ impl<'a> ComponentWorld<'a> {
         }
 
         for (_, _, import) in imports.imports() {
-            match import {
-                // WIT-level function imports need the associated WIT definition.
-                // Setters additionally need their getter, which is always
-                // imported alongside them.
-                Import::WorldFunc(key, _, _) => {
-                    let item = &world.imports[key];
-                    live.add_world_item(resolve, item);
-                    if let WorldItem::Function(func) = item
-                        && let Some(getter) = func.getter_for_setter()
-                    {
-                        live.add_world_item(resolve, &world.imports[&WorldKey::Name(getter)]);
-                    }
-                }
-                Import::InterfaceFunc(_, id, name, _) => {
-                    let functions = &resolve.interfaces[*id].functions;
-                    let func = &functions[name];
-                    live.add_func(resolve, func);
-                    if let Some(getter) = func.getter_for_setter() {
-                        live.add_func(resolve, &functions[&getter]);
-                    }
-                }
+            add_live_import(resolve, world, import, live);
+        }
+    }
 
-                // Resource-related intrinsics will need the resource.
-                Import::ImportedResourceDrop(.., ty)
-                | Import::ExportedResourceDrop(_, ty)
-                | Import::ExportedResourceNew(_, ty)
-                | Import::ExportedResourceRep(_, ty) => live.add_type_id(resolve, *ty),
-
-                // Future/Stream related intrinsics need to refer to the type
-                // that the intrinsic is operating on.
-                Import::StreamNew(info)
-                | Import::StreamRead { info, async_: _ }
-                | Import::StreamWrite { info, async_: _ }
-                | Import::StreamForward(info)
-                | Import::StreamCancelRead { info, async_: _ }
-                | Import::StreamCancelWrite { info, async_: _ }
-                | Import::StreamDropReadable(info)
-                | Import::StreamDropWritable(info)
-                | Import::FutureNew(info)
-                | Import::FutureRead { info, async_: _ }
-                | Import::FutureWrite { info, async_: _ }
-                | Import::FutureForward(info)
-                | Import::FutureCancelRead { info, async_: _ }
-                | Import::FutureCancelWrite { info, async_: _ }
-                | Import::FutureDropReadable(info)
-                | Import::FutureDropWritable(info) => {
-                    if let PayloadType::Type { id, .. } = info.ty {
-                        live.add_type_id(resolve, id);
-                    }
-                }
-
-                // The `task.return` intrinsic needs to be able to refer to the
-                // type that is being returned.
-                Import::ExportedTaskReturn(.., func) => {
-                    if let Some(ty) = func.result {
-                        live.add_type(resolve, &ty);
-                    }
-                }
-
-                // Intrinsics that don't need to refer to WIT types can be
-                // skipped here.
-                Import::AdapterExport { .. }
-                | Import::MainModuleMemory(_)
-                | Import::MainModuleExport { .. }
-                | Import::Item(_)
-                | Import::ContextGet { .. }
-                | Import::ContextSet { .. }
-                | Import::TlsBaseGet { .. }
-                | Import::TlsBaseSet { .. }
-                | Import::BackpressureInc
-                | Import::BackpressureDec
-                | Import::WaitableSetNew
-                | Import::WaitableSetWait { .. }
-                | Import::WaitableSetPoll { .. }
-                | Import::WaitableSetDrop
-                | Import::WaitableJoin
-                | Import::SubtaskDrop
-                | Import::SubtaskCancel { .. }
-                | Import::ErrorContextNew { .. }
-                | Import::ErrorContextDebugMessage { .. }
-                | Import::ErrorContextDrop
-                | Import::ExportedTaskCancel
-                | Import::ThreadIndex
-                | Import::ThreadNewIndirect { .. }
-                | Import::ThreadResumeLater
-                | Import::ThreadSuspend { .. }
-                | Import::ThreadYield { .. }
-                | Import::ThreadSuspendThenResume { .. }
-                | Import::ThreadYieldThenResume { .. }
-                | Import::ThreadSuspendThenPromote { .. }
-                | Import::ThreadYieldThenPromote { .. } => {}
+    /// Checks that every callback which this component imports has an
+    /// implementation, as hosts reject any component where that's not true.
+    fn validate_callbacks(&self) -> Result<()> {
+        let resolve = &self.encoder.metadata.resolve;
+        let world = &resolve.worlds[self.encoder.metadata.world];
+        let Some(callbacks) = callbacks::callbacks_interface(resolve, world) else {
+            return Ok(());
+        };
+        let Some(live) = self.live_type_imports.get(&callbacks) else {
+            return Ok(());
+        };
+        for id in live {
+            if !matches!(resolve.types[*id].kind, TypeDefKind::Resource) {
+                continue;
+            }
+            let name = resolve.types[*id].name.as_ref().unwrap();
+            if callbacks::callback_impl(resolve, world, name).is_none() {
+                bail!(
+                    "callback `{name}` is imported from `{}` but no resource \
+                     named `{name}` is exported to implement it",
+                    callbacks::CALLBACKS,
+                );
             }
         }
+        Ok(())
     }
 
     fn process_exports_used(&mut self) {
@@ -585,6 +522,108 @@ impl<'a> ComponentWorld<'a> {
             let prev = self.exports_used.insert(id, set);
             assert!(prev.is_none());
         }
+    }
+}
+
+/// Adds all types that must be imported or exported by the component for
+/// `import`, an import of one of its core modules, to `live`.
+pub(super) fn add_live_import(
+    resolve: &Resolve,
+    world: &World,
+    import: &Import,
+    live: &mut LiveTypes,
+) {
+    match import {
+        // WIT-level function imports need the associated WIT definition.
+        // Setters additionally need their getter, which is always
+        // imported alongside them.
+        Import::WorldFunc(key, _, _) => {
+            let item = &world.imports[key];
+            live.add_world_item(resolve, item);
+            if let WorldItem::Function(func) = item
+                && let Some(getter) = func.getter_for_setter()
+            {
+                live.add_world_item(resolve, &world.imports[&WorldKey::Name(getter)]);
+            }
+        }
+        Import::InterfaceFunc(_, id, name, _) => {
+            let functions = &resolve.interfaces[*id].functions;
+            let func = &functions[name];
+            live.add_func(resolve, func);
+            if let Some(getter) = func.getter_for_setter() {
+                live.add_func(resolve, &functions[&getter]);
+            }
+        }
+
+        // Resource-related intrinsics will need the resource.
+        Import::ImportedResourceDrop(.., ty)
+        | Import::ExportedResourceDrop(_, ty)
+        | Import::ExportedResourceNew(_, ty)
+        | Import::ExportedResourceRep(_, ty) => live.add_type_id(resolve, *ty),
+
+        // Future/Stream related intrinsics need to refer to the type
+        // that the intrinsic is operating on.
+        Import::StreamNew(info)
+        | Import::StreamRead { info, async_: _ }
+        | Import::StreamWrite { info, async_: _ }
+        | Import::StreamForward(info)
+        | Import::StreamCancelRead { info, async_: _ }
+        | Import::StreamCancelWrite { info, async_: _ }
+        | Import::StreamDropReadable(info)
+        | Import::StreamDropWritable(info)
+        | Import::FutureNew(info)
+        | Import::FutureRead { info, async_: _ }
+        | Import::FutureWrite { info, async_: _ }
+        | Import::FutureForward(info)
+        | Import::FutureCancelRead { info, async_: _ }
+        | Import::FutureCancelWrite { info, async_: _ }
+        | Import::FutureDropReadable(info)
+        | Import::FutureDropWritable(info) => {
+            if let PayloadType::Type { id, .. } = info.ty {
+                live.add_type_id(resolve, id);
+            }
+        }
+
+        // The `task.return` intrinsic needs to be able to refer to the
+        // type that is being returned.
+        Import::ExportedTaskReturn(.., func) => {
+            if let Some(ty) = func.result {
+                live.add_type(resolve, &ty);
+            }
+        }
+
+        // Intrinsics that don't need to refer to WIT types can be
+        // skipped here.
+        Import::AdapterExport { .. }
+        | Import::MainModuleMemory(_)
+        | Import::MainModuleExport { .. }
+        | Import::Item(_)
+        | Import::ContextGet { .. }
+        | Import::ContextSet { .. }
+        | Import::TlsBaseGet { .. }
+        | Import::TlsBaseSet { .. }
+        | Import::BackpressureInc
+        | Import::BackpressureDec
+        | Import::WaitableSetNew
+        | Import::WaitableSetWait { .. }
+        | Import::WaitableSetPoll { .. }
+        | Import::WaitableSetDrop
+        | Import::WaitableJoin
+        | Import::SubtaskDrop
+        | Import::SubtaskCancel { .. }
+        | Import::ErrorContextNew { .. }
+        | Import::ErrorContextDebugMessage { .. }
+        | Import::ErrorContextDrop
+        | Import::ExportedTaskCancel
+        | Import::ThreadIndex
+        | Import::ThreadNewIndirect { .. }
+        | Import::ThreadResumeLater
+        | Import::ThreadSuspend { .. }
+        | Import::ThreadYield { .. }
+        | Import::ThreadSuspendThenResume { .. }
+        | Import::ThreadYieldThenResume { .. }
+        | Import::ThreadSuspendThenPromote { .. }
+        | Import::ThreadYieldThenPromote { .. } => {}
     }
 }
 

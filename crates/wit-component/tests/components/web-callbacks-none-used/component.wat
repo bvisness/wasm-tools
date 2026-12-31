@@ -1,0 +1,30 @@
+(component
+  (core module $main (;0;)
+    (type (;0;) (func (param i32) (result i32)))
+    (type (;1;) (func (param i64) (result i32)))
+    (type (;2;) (func (param i32 i32)))
+    (type (;3;) (func))
+    (export "_initialize" (func 0))
+    (func (;0;) (type 3))
+    (@producers
+      (processed-by "wit-component" "$CARGO_PKG_VERSION")
+      (processed-by "my-fake-bindgen" "123.45")
+    )
+  )
+  (core instance $main (;0;) (instantiate $main))
+  (core module $wit-component-fixup (;1;)
+    (type (;0;) (func))
+    (import "main" "_initialize" (func $_initialize (;0;) (type 0)))
+    (start $_initialize)
+    (@producers
+      (processed-by "wit-component" "$CARGO_PKG_VERSION")
+    )
+  )
+  (core instance $fixup (;1;) (instantiate $wit-component-fixup
+      (with "main" (instance $main))
+    )
+  )
+  (@producers
+    (processed-by "wit-component" "$CARGO_PKG_VERSION")
+  )
+)

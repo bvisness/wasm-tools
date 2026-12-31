@@ -109,6 +109,7 @@ use world::{ComponentWorld, ImportedInterface, Lowering};
 
 mod dedupe;
 pub(crate) use dedupe::ModuleImportMap;
+mod callbacks;
 use wasm_metadata::AddMetadataField;
 
 fn to_wasm_type(ty: &wasmparser::ValType) -> WasmType {
@@ -3594,6 +3595,9 @@ impl ComponentEncoder {
         }
 
         self.finalize_resolve_with_nominal_ids();
+
+        self.prune_callbacks()
+            .context("failed to decode world from module")?;
 
         let world = ComponentWorld::new(self).context("failed to decode world from module")?;
         let mut state = EncodingState {

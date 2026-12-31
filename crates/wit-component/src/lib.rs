@@ -14,6 +14,7 @@ mod encoding;
 mod gc;
 mod linking;
 mod printing;
+mod strip;
 mod targets;
 mod validation;
 
