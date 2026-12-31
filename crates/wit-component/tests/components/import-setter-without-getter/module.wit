@@ -1,0 +1,30 @@
+package foo:foo;
+
+interface types {
+  enum err { bad }
+}
+
+interface props {
+  use types.{err};
+
+  // `err` is only reachable through the getter.
+  prop: get() -> result<u32, err>;
+  prop: set(value: u32);
+
+  // Neither of these is imported by the module, so both should be pruned.
+  unused: get() -> u32;
+  unused: set(value: u32);
+
+  resource r {
+    p: get() -> u32;
+    p: set(value: u32);
+    s: static get() -> u32;
+    s: static set(value: u32);
+  }
+}
+
+world module {
+  import props;
+  import root-prop: get() -> u32;
+  import root-prop: set(value: u32);
+}

@@ -1461,6 +1461,15 @@ impl Function {
         }
     }
 
+    /// If this function is a setter, returns the name of its corresponding
+    /// getter.
+    pub fn getter_for_setter(&self) -> Option<String> {
+        match self.kind.accessor()? {
+            AccessorKind::Setter => Some(self.name.replacen("[set]", "[get]", 1)),
+            AccessorKind::Getter => None,
+        }
+    }
+
     /// Returns an iterator over the types used in parameters and results.
     ///
     /// Note that this iterator is not transitive, it only iterates over the

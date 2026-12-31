@@ -49,6 +49,10 @@ pub struct ComponentWorld<'a> {
 #[derive(Debug)]
 pub struct ImportedInterface {
     pub lowerings: IndexMap<(String, AbiVariant), Lowering>,
+    /// Names of all functions which must be present in the import's type. This
+    /// is every function in `lowerings`, plus the getter for each setter, since
+    /// a setter is invalid without its getter.
+    pub required_funcs: IndexSet<String>,
     pub interface: Option<InterfaceId>,
     pub implements: Option<InterfaceId>,
     pub external_id: Option<String>,
@@ -349,6 +353,7 @@ impl<'a> ComponentWorld<'a> {
                 .or_insert_with(|| ImportedInterface {
                     interface: interface_id,
                     lowerings: Default::default(),
+                    required_funcs: Default::default(),
                     implements,
                     external_id: external_id.clone(),
                 });
@@ -457,11 +462,24 @@ impl<'a> ComponentWorld<'a> {
         for (_, _, import) in imports.imports() {
             match import {
                 // WIT-level function imports need the associated WIT definition.
+                // Setters additionally need their getter, which is always
+                // imported alongside them.
                 Import::WorldFunc(key, _, _) => {
-                    live.add_world_item(resolve, &world.imports[key]);
+                    let item = &world.imports[key];
+                    live.add_world_item(resolve, item);
+                    if let WorldItem::Function(func) = item
+                        && let Some(getter) = func.getter_for_setter()
+                    {
+                        live.add_world_item(resolve, &world.imports[&WorldKey::Name(getter)]);
+                    }
                 }
                 Import::InterfaceFunc(_, id, name, _) => {
-                    live.add_func(resolve, &resolve.interfaces[*id].functions[name]);
+                    let functions = &resolve.interfaces[*id].functions;
+                    let func = &functions[name];
+                    live.add_func(resolve, func);
+                    if let Some(getter) = func.getter_for_setter() {
+                        live.add_func(resolve, &functions[&getter]);
+                    }
                 }
 
                 // Resource-related intrinsics will need the resource.
@@ -615,6 +633,10 @@ impl ImportedInterface {
             if set.contains(&(func.name.as_str(), AbiVariant::GuestImportAsync)) {
                 abis.push(AbiVariant::GuestImportAsync);
             }
+        }
+        if !abis.is_empty() {
+            self.required_funcs.insert(func.name.clone());
+            self.required_funcs.extend(func.getter_for_setter());
         }
         for abi in abis {
             log::trace!("add func {} {abi:?}", func.name);

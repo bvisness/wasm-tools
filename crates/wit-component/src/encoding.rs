@@ -600,13 +600,7 @@ impl<'a> EncodingState<'a> {
         // Next encode all required functions from this imported interface
         // into the instance type.
         for (_, func) in interface.functions.iter() {
-            if !(info
-                .lowerings
-                .contains_key(&(func.name.clone(), AbiVariant::GuestImport))
-                || info
-                    .lowerings
-                    .contains_key(&(func.name.clone(), AbiVariant::GuestImportAsync)))
-            {
+            if !info.required_funcs.contains(&func.name) {
                 continue;
             }
             log::trace!("encoding function type for `{}`", func.name);
@@ -656,13 +650,7 @@ impl<'a> EncodingState<'a> {
                 WorldItem::Interface { .. } | WorldItem::Type { .. } => continue,
             };
             let name = resolve.name_world_key(name);
-            if !(info
-                .lowerings
-                .contains_key(&(name.clone(), AbiVariant::GuestImport))
-                || info
-                    .lowerings
-                    .contains_key(&(name.clone(), AbiVariant::GuestImportAsync)))
-            {
+            if !info.required_funcs.contains(&func.name) {
                 continue;
             }
             log::trace!("encoding function type for `{}`", func.name);

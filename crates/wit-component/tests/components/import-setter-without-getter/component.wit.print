@@ -1,0 +1,8 @@
+package root:component;
+
+world root {
+  import foo:foo/types;
+  import foo:foo/props;
+  import root-prop: get() -> u32;
+  import root-prop: set(value: u32);
+}
